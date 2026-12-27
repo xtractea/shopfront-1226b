@@ -21,8 +21,14 @@ street lamp on the sidewalk.
 ## Run
 
 ```sh
-python3 main.py   # writes entry.png (1024x1024), and /output/entry.png if present
+python3 main.py   # writes a 1024x1024 entry.png (see output location below)
 ```
+
+Output location: if `MAKEFUN_OUTPUT_DIR` is set, or `/output` exists (as in
+the make.fun sandbox, where the repo itself is mounted read-only), the image
+is written to `<output-dir>/entry.png`. Otherwise it falls back to
+`entry.png` next to `main.py` (then the current directory). A failed write
+is reported as a warning and never makes the script exit non-zero.
 
 ## License
 

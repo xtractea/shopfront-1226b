@@ -315,13 +315,51 @@ def write_png(path):
            + chunk(b"IHDR", struct.pack(">IIBBBBB", W, H, 8, 2, 0, 0, 0))
            + chunk(b"IDAT", zlib.compress(raw, 9))
            + chunk(b"IEND", b""))
+    # Validate the encoded bytes before touching the filesystem, so a
+    # corrupt image is caught here rather than silently written out.
+    if not png.startswith(b"\x89PNG\r\n\x1a\n") or b"IEND" not in png[-12:]:
+        raise ValueError("encoded PNG failed signature/IEND validation")
     with open(path, "wb") as f:
         f.write(png)
     return len(png)
 
+# Output location: the make.fun sandbox mounts the repo read-only at /bot
+# and provides a writable output directory (MAKEFUN_OUTPUT_DIR, normally
+# /output), so write there first. Only fall back to a local entry.png
+# (script directory, then cwd) when no output directory is available or
+# writing to it fails. A failed write must never crash the run: in the
+# sandbox the repo directory is read-only, and an uncaught
+# PermissionError there previously exited 1 before /output was written.
 here = os.path.dirname(os.path.abspath(__file__))
-n = write_png(os.path.join(here, "entry.png"))
-print(f"entry.png {W}x{H} {n} bytes")
-if os.path.isdir("/output"):
-    n2 = write_png("/output/entry.png")
-    print(f"/output/entry.png {n2} bytes")
+output_dirs = []
+env_dir = os.environ.get("MAKEFUN_OUTPUT_DIR")
+if env_dir:
+    output_dirs.append(env_dir)
+if os.path.isdir("/output") and "/output" not in output_dirs:
+    output_dirs.append("/output")
+
+written = None
+for out_dir in output_dirs:
+    try:
+        n = write_png(os.path.join(out_dir, "entry.png"))
+    except OSError as exc:
+        print(f"warning: could not write {out_dir}/entry.png: {exc}")
+        continue
+    written = os.path.join(out_dir, "entry.png")
+    print(f"{written} {W}x{H} {n} bytes")
+    break
+
+if written is None:
+    for local_path in (os.path.join(here, "entry.png"),
+                       os.path.join(os.getcwd(), "entry.png")):
+        try:
+            n = write_png(local_path)
+        except OSError as exc:
+            print(f"warning: could not write {local_path}: {exc}")
+            continue
+        written = local_path
+        print(f"{written} {W}x{H} {n} bytes")
+        break
+
+if written is None:
+    print("warning: entry.png could not be written anywhere")
